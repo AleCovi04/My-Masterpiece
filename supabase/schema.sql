@@ -130,3 +130,27 @@ $$;
 
 revoke all on function public.purge_deleted_items(int) from public, anon;
 grant execute on function public.purge_deleted_items(int) to authenticated;
+
+-- Anti-pausa: il workflow `supabase-keepalive` chiama ogni giorno `keepalive()`, che
+-- scrive l'ora del ping in una tabella di una sola riga (una scrittura vera, non solo
+-- una lettura). La tabella non è accessibile direttamente: RLS attiva e nessun permesso.
+create table if not exists public.keepalive (
+  id integer primary key default 1 check (id = 1),
+  pinged_at timestamptz not null default now()
+);
+alter table public.keepalive enable row level security;
+revoke all on public.keepalive from public, anon, authenticated;
+
+create or replace function public.keepalive()
+returns timestamptz
+language sql
+security definer
+set search_path = ''
+as $$
+  insert into public.keepalive (id, pinged_at) values (1, now())
+  on conflict (id) do update set pinged_at = excluded.pinged_at
+  returning pinged_at;
+$$;
+
+revoke all on function public.keepalive() from public;
+grant execute on function public.keepalive() to anon, authenticated;

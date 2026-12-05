@@ -1,18 +1,19 @@
 # Tiene sveglio il progetto Supabase gratuito (va in pausa dopo 7 giorni senza attività):
-# ogni 3 giorni una lettura sulla tabella `items` (con la RLS non restituisce dati).
+# ogni giorno una scrittura vera (funzione `keepalive()` di supabase/schema.sql, che
+# aggiorna l'ora del ping) più una lettura sulla tabella `items` (con la RLS non restituisce dati).
 # Segreti richiesti nel repository: SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY.
 name: Supabase keep-alive
 
 on:
   schedule:
-    - cron: '17 6 */3 * *'
+    - cron: '17 6 * * *'
   workflow_dispatch:
 
 jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: Lettura sul database
+      - name: Scrittura e lettura sul database
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
@@ -21,6 +22,15 @@ jobs:
             echo "::error::Segreti SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY non configurati."
             exit 1
           fi
+          echo "Scrittura (keepalive):"
+          curl --fail-with-body --silent --show-error -X POST \
+            -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{}' \
+            "$SUPABASE_URL/rest/v1/rpc/keepalive" \
+            || { echo "::error::keepalive() non trovata: rieseguire supabase/schema.sql nel SQL Editor."; exit 1; }
+          echo
+          echo "Lettura (items):"
           curl --fail --silent --show-error \
             -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
             "$SUPABASE_URL/rest/v1/items?select=id&limit=1"
